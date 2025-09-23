@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>{{ .title }} · Описание</title>
+  <link rel="stylesheet" href="/static/styles/detail.css"/>
+</head>
+<body>
+<header class="topbar">
+  <a href="/" class="brand">
+    <img src="http://localhost:9000/img/logo.svg" class="logo" alt="UNIVERSE">
+  </a>
+</header>
+<div class="site-header"></div>
+
+<main class="container">
+  <section class="panel">
+    <div class="cards-rocket">
+      <article class="card-rocket">
+        <div class="thumb-wrap">
+          <img class="thumb" src="{{ .img }}" alt="{{ .title }}">
+        </div>
+
+        <div class="card-info">
+          <div class="card-title">{{ .title }}</div>
+        </div>
+      </article>
+    </div>
+
+    <article class="copy">
+      {{ .desc }}
+    </article>
+  </section>
+</main>
+
+
+</body>
+</html>
