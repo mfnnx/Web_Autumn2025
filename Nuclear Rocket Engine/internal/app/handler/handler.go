@@ -1,13 +1,13 @@
 package handler
 
 import (
+	"Nuclear_Rocket_Engine/internal/app/repository"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"Nuclear_Rocket_Engine/internal/app/repository"
-
 	"github.com/gin-gonic/gin"
+	"github.com/sirupsen/logrus"
 )
 
 type Handler struct {
@@ -18,58 +18,89 @@ func New(repo *repository.Repository) *Handler {
 	return &Handler{Repo: repo}
 }
 
-func (h *Handler) Index(c *gin.Context) {
-	search := strings.TrimSpace(c.Query("search_gas"))
+type TemplateData struct {
+	Gases                    []repository.Gas
+	SearchQuery              string
+	Gas                      repository.Gas
+	ImpulseCalculationID     int
+	ImpulseCalculationFields []repository.ImpulseCalculationField
+	Count                    int
+}
 
-	gases := h.Repo.ListGases()
-	if search != "" {
-		qLower := strings.ToLower(search)
-		filtered := make([]repository.Gas, 0, len(gases))
-		for _, g := range gases {
-			if strings.Contains(strings.ToLower(g.Title), qLower) ||
-				strings.Contains(strings.ToLower(g.Description), qLower) {
-				filtered = append(filtered, g)
-			}
-		}
-		gases = filtered
+func (h *Handler) GetGases(c *gin.Context) {
+	q := strings.TrimSpace(c.Query("searchGases"))
+
+	var gases []repository.Gas
+	var err error
+	if q == "" {
+		gases, err = h.Repo.ListGases()
+	} else {
+		gases, err = h.Repo.Search_Gas(q)
+	}
+	if err != nil {
+		logrus.Error(err)
 	}
 
-	c.HTML(http.StatusOK, "index.html", gin.H{
-		"cards":          gases,
-		"count":          h.Repo.CartCount(),
-		"search_service": search,
+	impulse_calculation, _ := h.Repo.ListCartGases(1)
+
+	c.HTML(http.StatusOK, "gases.html", gin.H{
+		"data": TemplateData{
+			Gases:                    gases,
+			SearchQuery:              q,
+			ImpulseCalculationID:     1,
+			ImpulseCalculationFields: impulse_calculation.Gases,
+			Count:                    len(impulse_calculation.Gases),
+		},
 	})
 }
 
-// Страница описания газа
-func (h *Handler) Service(c *gin.Context) {
+func (h *Handler) GetGasInfo(c *gin.Context) {
 	idStr := c.Param("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
 		c.String(http.StatusBadRequest, "invalid id")
 		return
 	}
-
-	g, ok := h.Repo.GetGasByID(id)
-	if !ok {
+	gas, err := h.Repo.GetGasByID(id)
+	if err != nil {
 		c.String(http.StatusNotFound, "not found")
 		return
 	}
 
-	c.HTML(http.StatusOK, "detail.html", gin.H{
-		"title": g.Title,
-		"desc":  g.Description,
-		"img":   g.ImageURL,
-		"count": h.Repo.CartCount(),
+	impulse_calculation, _ := h.Repo.ListCartGases(1)
+
+	c.HTML(http.StatusOK, "gas_info.html", gin.H{
+		"data": TemplateData{
+			Gas:                      gas,
+			ImpulseCalculationID:     1,
+			ImpulseCalculationFields: impulse_calculation.Gases,
+			Count:                    len(impulse_calculation.Gases),
+		},
 	})
 }
 
-// Страница заявки
-func (h *Handler) Cart(c *gin.Context) {
-	gases := h.Repo.ListCartGases()
+func (h *Handler) GetImpulseCalculation(c *gin.Context) {
+	ImpulseIDStr := strings.TrimSpace(c.Param("id"))
+	if ImpulseIDStr == "" {
+		ImpulseIDStr = "1"
+	}
+	ImpulseID, err := strconv.Atoi(ImpulseIDStr)
+	if err != nil {
+		c.String(http.StatusBadRequest, "invalid application id")
+		return
+	}
 
-	c.HTML(http.StatusOK, "request.html", gin.H{
-		"services": gases,
-		"count":    h.Repo.CartCount(),
+	impulse_calculation, err := h.Repo.ListCartGases(ImpulseID)
+	if err != nil {
+		c.String(http.StatusNotFound, "application not found")
+		return
+	}
+
+	c.HTML(http.StatusOK, "impulse_calculation.html", gin.H{
+		"data": TemplateData{
+			ImpulseCalculationID:     ImpulseID,
+			ImpulseCalculationFields: impulse_calculation.Gases,
+			Count:                    len(impulse_calculation.Gases),
+		},
 	})
 }

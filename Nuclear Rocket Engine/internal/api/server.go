@@ -16,9 +16,11 @@ func Start() {
 	r.LoadHTMLGlob("../../templates/*")
 	r.Static("/static", "../../recources")
 
-	r.GET("/", h.Index)
-	r.GET("/service/:id", h.Service)
-	r.GET("/cart", h.Cart)
+	r.GET("/", h.GetGases)
+	r.GET("/gases", h.GetGases)
+	r.GET("/gases/:id", h.GetGasInfo)
+	r.GET("/impulse_calculation", h.GetImpulseCalculation)
+	r.GET("/impulse_calculation/:id", h.GetImpulseCalculation)
 
 	addr := ":8080"
 	logrus.Infof("listening on %s", addr)

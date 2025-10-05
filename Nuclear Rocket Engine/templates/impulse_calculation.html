@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>Составление заявки</title>
-  <link rel="stylesheet" href="/static/styles/request.css"/>
+  <link rel="stylesheet" href="/static/styles/impulse_calculation.css"/>
 </head>
 <body>
 <header class="topbar">
-  <a href="/" class="brand">
+  <a href="/gases" class="brand">
     <img src="http://localhost:9000/img/logo.svg" class="logo" alt="UNIVERSE">
   </a>
 </header>
@@ -23,46 +23,47 @@
     <span class="unit">K</span>
   </label>
 
+  <div class="metrics">
+    <div class="metric-box-m">
+      <div class="metric-title">Масса двигателя с топливом</div>
+    </div>
+    <div class="metric-box-i">
+      <div class="metric-title">Импульс ядерного ракетного двигателя</div>
+    </div>
+  </div>
+
   <section class="rows">
-    {{ range .services }}
+    {{ range .data.ImpulseCalculationFields }}
     <article class="row">
       <div class="elem-card">
-        <img class="elem-img" src="{{ .ImageURL }}" alt="{{ .Title }}">
+        <img class="elem-img" src="{{ .Gas.ImageURL }}" alt="{{ .Gas.Title }}">
       </div>
 
       <div class="row-left">
         <div class="row-head">
-          <div class="row-title">{{ .Title }}</div>
-          <a class="btn-mini" href="/service/{{ .ID }}">Подробнее</a>
+          <div class="row-title"><div class="title">{{ .Gas.Title }}</div></div>
+          <a class="btn-mini" href="/gases/{{ .Gas.ID }}">Подробнее</a>
         </div>
 
         <div class="row_specs">
           <div class="field">
-            <div class="field-label">Масса двигателя с топливом</div>
-            <div class="input-rect readonly">
-              <span class="value">{{ printf "%.0f" .Mass }}</span>
+            <div class="input-rect">
+              <input type="digit" class="value">
               <span class="unit">т</span>
             </div>
           </div>
 
           <div class="field">
-            <div class="field-label">Импульс ядерного ракетного двигателя</div>
             <label class="input-rect">
               <div class="value" aria-label="Импульс Н·с"></div>
               <span class="unit">Н·с</span>
             </label>
           </div>
-
-          <button class="trash" aria-label="Удалить" disabled>
-            <img src="http://localhost:9000/img/trash 1.svg" alt="">
-          </button>
         </div>
       </div>
     </article>
     {{ end }}
   </section>
 </main>
-
-
 </body>
 </html>

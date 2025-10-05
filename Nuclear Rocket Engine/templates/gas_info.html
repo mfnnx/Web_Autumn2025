@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>{{ .title }} · Описание</title>
-  <link rel="stylesheet" href="/static/styles/detail.css"/>
+  <title>{{ .data.Gas.Title }} · Описание</title>
+  <link rel="stylesheet" href="/static/styles/gas_info.css"/>
 </head>
 <body>
 <header class="topbar">
-  <a href="/" class="brand">
+  <a href="/gases" class="brand">
     <img src="http://localhost:9000/img/logo.svg" class="logo" alt="UNIVERSE">
   </a>
 </header>
@@ -19,21 +19,19 @@
     <div class="cards-rocket">
       <article class="card-rocket">
         <div class="thumb-wrap">
-          <img class="thumb" src="{{ .img }}" alt="{{ .title }}">
+          <img class="thumb" src="{{ .data.Gas.ImageURL }}" alt="{{ .data.Gas.Title }}">
         </div>
 
         <div class="card-info">
-          <div class="card-title">{{ .title }}</div>
+          <div class="card-title">{{ .data.Gas.Title }}</div>
         </div>
       </article>
     </div>
 
     <article class="copy">
-      {{ .desc }}
+      {{ .data.Gas.Description }}
     </article>
   </section>
 </main>
-
-
 </body>
 </html>
