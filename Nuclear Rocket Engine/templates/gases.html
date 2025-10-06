@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>UNIVERSE · Рабочее тело</title>
+  <link rel="stylesheet" href="/static/styles/gases.css"/>
+</head>
+<body>
+<header class="topbar">
+  <a href="/gases" class="brand">
+    <img src="http://localhost:9000/img/logo.svg" class="logo" alt="UNIVERSE">
+  </a>
+</header>
+<div class="site-header"></div>
+
+<main class="container">
+  <div class="page-head">
+    <h1 class="page-title">Рабочее тело</h1>
+
+    <div class="cart-wrap">
+      <a href="/impulse_calculation/{{.data.ImpulseCalculationID}}" class="cart-link" aria-label="К заявке">
+        <img src="http://localhost:9000/img/rocket.svg" class="cart">
+        <span class="count">{{ .data.Count }}</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="search">
+    <form method="get" action="/gases">
+      <input type="search" class="search-field" placeholder="Поиск…" name="searchGases" value="{{ .data.SearchQuery }}"/>
+      <img src="http://localhost:9000/img/search.png" class="search-icon">
+    </form>
+  </div>
+
+  <div class="cards-rocket">
+    {{ range .data.Gases }}
+    <article class="card-rocket">
+      <div class="thumb-wrap">
+        <img class="thumb" src="{{ .ImageURL }}" alt="{{ .Title }}">
+      </div>
+      <div class="card-info">
+        <div class="card-title">{{ .Title }}</div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-ghost" href="/gases/{{ .ID }}">К описанию</a>
+        <form method="POST" action="/impulse_calculation/add">
+            <input type="hidden" name="gas_id" value="{{ .ID }}">
+            <button type="submit" class="btn btn-ghost">Выбрать</button>
+        </form>
+      </div>
+    </article>
+    {{ end }}
+  </div>
+</main>
+</body>
+</html>

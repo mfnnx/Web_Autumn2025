@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ру">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Составление заявки</title>
+  <link rel="stylesheet" href="/static/styles/impulse_calculation.css"/>
+</head>
+<body>
+<header class="topbar">
+  <a href="/gases" class="brand">
+    <img src="http://localhost:9000/img/logo.svg" class="logo" alt="UNIVERSE">
+  </a>
+</header>
+<div class="site-header"></div>
+
+<main class="container">
+  <h1 class="page-title">Составление заявки</h1>
+
+  <label class="inline">
+    <span>Температура топлива в реакторе:</span>
+    <input class="chip-input" type="text" placeholder="например, 2800" value = "{{.data.Temperature}}">
+    <span class="unit">K</span>
+  </label>
+
+  <div class="metrics">
+    <div class="metric-box-m">
+      <div class="metric-title">Масса двигателя с топливом</div>
+    </div>
+    <div class="metric-box-i">
+      <div class="metric-title">Импульс ядерного ракетного двигателя</div>
+    </div>
+  </div>
+
+  <section class="rows">
+    {{ range .data.ImpulseCalculationFields }}
+    <article class="row">
+      <div class="elem-card">
+        <img class="elem-img" src="{{ .Gas.ImageURL }}" alt="{{ .Gas.Title }}">
+      </div>
+
+      <div class="row-left">
+        <div class="row-head">
+          <div class="row-title"><div class="title">{{ .Gas.Title }}</div></div>
+          <a class="btn-mini" href="/gases/{{ .Gas.ID }}">Подробнее</a>
+        </div>
+
+        <div class="row_specs">
+          <div class="field">
+            <div class="input-rect">
+              <input type="digit" class="value" value = "{{.Mass}}">
+              <span class="unit">т</span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="input-rect">
+              <div class="value" aria-label="Импульс Н·с">{{.Impulse}}</div>
+              <span class="unit">Н·с</span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+    </article>
+    {{ end }}
+  </section>
+  <form method="POST" action="/impulse_calculation/delete">
+    <input type="hidden" name="impulse_calculation_id" value="{{ .data.ImpulseCalculationID }}">
+    <button type="submit" class="btn-delete">Удалить заявку</button>
+  </form>
+</main>
+</body>
+</html>
