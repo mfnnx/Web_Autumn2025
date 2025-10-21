@@ -1,8 +1,8 @@
-// internal/app/handler/impulse_Calculation.go
 package handler
 
 import (
 	"Nuclear_Rocket_Engine/internal/app/ds"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
@@ -12,22 +12,88 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-const R = 8.314
+const (
+	R  = 8.314
+	g0 = 9.8
+)
 
-// Пересчёт Impulse для всех строк по температуре заявки
-func recalcImpulse(fields []ds.ImpulseCalculationField, temperature float32) []ds.ImpulseCalculationField {
+func calculateGammaFromMolarMass(MolarMass, temperature float32) float32 {
+	gamma := float32(1.67) // для легких газов
+
+	if MolarMass > 0.004 { // тяжелее гелия
+		gamma = 1.4
+	}
+	if MolarMass > 0.028 { // тяжелее азота
+		gamma = 1.3
+	}
+	if MolarMass > 0.044 { // тяжелее CO2
+		gamma = 1.25
+	}
+	if temperature > 2500 {
+		// При высоких температурах γ стремится к 1.67 для всех газов
+		correction := (1.67 - gamma) * (temperature - 2500) / 5000
+		if correction > 0 {
+			gamma += correction
+			if gamma > 1.67 {
+				gamma = 1.67
+			}
+		}
+	}
+	return gamma
+}
+
+func (h *Handler) recalcImpulse(fields []ds.ImpulseCalculationField, temperature float32) []ds.ImpulseCalculationField {
 	t := temperature
 	if t <= 0 {
 		t = 2800
 	}
-	rootT := float32(math.Sqrt(float64(t)))
+
+	fmt.Printf("=== DEBUG recalcImpulseForFields ===\n")
+	fmt.Printf("Temperature: %f\n", t)
+	fmt.Printf("Fields count: %d\n", len(fields))
+
 	for i := range fields {
-		fields[i].Impulse = float32(R) * fields[i].Mass * rootT
+		fmt.Printf("Field %d: GasID=%d, Mass=%f\n", i, fields[i].GasID, fields[i].Mass)
+
+		gas, err := h.Repository.GetGasByID(fields[i].GasID)
+		if err != nil {
+			fmt.Printf("  ERROR getting gas %d: %v\n", fields[i].GasID, err)
+			gas.MolarMass = 0.002016
+		} else {
+			fmt.Printf("  Gas: %s, MolarMass=%f\n", gas.Title, gas.MolarMass)
+		}
+
+		if gas.MolarMass <= 0 {
+			fmt.Printf("  WARNING: zero molar mass, using hydrogen default\n")
+			gas.MolarMass = 0.002016
+		}
+
+		gamma := calculateGammaFromMolarMass(gas.MolarMass, temperature)
+		fmt.Printf("  Gamma: %f\n", gamma)
+
+		numerator := 2 * gamma * R * t
+		denominator := (gamma - 1) * gas.MolarMass
+		fmt.Printf("  Numerator: %f, Denominator: %f\n", numerator, denominator)
+
+		if denominator <= 0 {
+			fmt.Printf("  ERROR: denominator is zero or negative!\n")
+			denominator = 0.0001
+		}
+
+		exhaustVelocity := math.Sqrt(float64(numerator / denominator))
+		specificImpulse := exhaustVelocity / g0
+
+		fmt.Printf("  Exhaust velocity: %f, Specific impulse: %f\n", exhaustVelocity, specificImpulse)
+
+		fields[i].Impulse = float32(specificImpulse * float64(fields[i].Mass) * g0)
+		fmt.Printf("  Final impulse: %f\n", fields[i].Impulse)
 	}
+
+	fmt.Printf("=== END DEBUG ===\n")
 	return fields
 }
 
-// GET "/impulse_Calculation/:id" — показать расчёт (пересчитав импульс от calc.Temperature)
+// GET "/impulse_calculation/:id" — показать расчёт (пересчитав импульс от calc.Temperature)
 func (h *Handler) GetImpulseCalculation(ctx *gin.Context) {
 	idStr := strings.TrimSpace(ctx.Param("id"))
 	var (
@@ -37,17 +103,29 @@ func (h *Handler) GetImpulseCalculation(ctx *gin.Context) {
 
 	if idStr == "" {
 		calc, err = h.Repository.CreateOrGetImpulseCalculation(1)
+		if err != nil {
+			ctx.Redirect(http.StatusFound, "/gases")
+			return
+		}
 	} else {
 		id, convErr := strconv.Atoi(idStr)
 		if convErr != nil {
-			h.errorHandler(ctx, http.StatusBadRequest, convErr)
+			ctx.Redirect(http.StatusFound, "/gases")
 			return
 		}
 		calc, err = h.Repository.GetImpulseCalculationByID(uint(id))
-	}
-	if err != nil {
-		h.errorHandler(ctx, http.StatusNotFound, err)
-		return
+		if err != nil {
+			ctx.Redirect(http.StatusFound, "/gases")
+			return
+		}
+		if calc.Status == string(ds.DELETED) {
+			ctx.Redirect(http.StatusFound, "/gases")
+			return
+		}
+		if len(calc.Fields) == 0 {
+			ctx.Redirect(http.StatusFound, "/gases")
+			return
+		}
 	}
 
 	// Если пришла температура в query — обновим в заявке
@@ -60,7 +138,7 @@ func (h *Handler) GetImpulseCalculation(ctx *gin.Context) {
 	}
 
 	// Пересчитать импульс перед отображением
-	calc.Fields = recalcImpulse(calc.Fields, calc.Temperature)
+	calc.Fields = h.recalcImpulse(calc.Fields, calc.Temperature)
 
 	ctx.HTML(http.StatusOK, "impulse_calculation.html", gin.H{
 		"data": GasesTemplateData{
@@ -72,7 +150,7 @@ func (h *Handler) GetImpulseCalculation(ctx *gin.Context) {
 	})
 }
 
-// POST "/impulse_Calculation/add" — добавить строку (mass), температуру держим в заявке
+// POST "/impulse_calculation/add" — добавить строку (mass), температуру держим в заявке
 func (h *Handler) AddGasInImpulseCalculation(ctx *gin.Context) {
 	rawID := ctx.PostForm("gas_id")
 	gasID, err := strconv.Atoi(rawID)
@@ -111,7 +189,7 @@ func (h *Handler) AddGasInImpulseCalculation(ctx *gin.Context) {
 	ctx.Redirect(http.StatusMovedPermanently, "/gases?searchGases="+ctx.PostForm("searchGases"))
 }
 
-// POST "/impulse_Calculation/delete" — удалить расчёт
+// POST "/impulse_calculation/delete" — удалить расчёт
 func (h *Handler) DeleteImpulseCalculation(ctx *gin.Context) {
 	idStr := ctx.PostForm("impulse_calculation_id")
 	calcID, err := strconv.Atoi(idStr)
@@ -128,4 +206,322 @@ func (h *Handler) DeleteImpulseCalculation(ctx *gin.Context) {
 	}
 
 	ctx.Redirect(http.StatusMovedPermanently, "/gases")
+}
+
+// 8. GET /api/impulse_calculations/cart - иконка корзины
+func (h *Handler) GetCartBadge(ctx *gin.Context) {
+	userID := h.GetCurrentUserID()
+	draft, err := h.Repository.GetDraftCalculation(userID)
+	if err != nil {
+		ctx.JSON(http.StatusOK, ds.CartBadgeDTO{
+			CalculationID: nil,
+			Count:         0,
+		})
+		return
+	}
+
+	fullCalculation, err := h.Repository.GetImpulseCalculationWithGases(draft.ID)
+	if err != nil {
+		h.errorHandler(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, ds.CartBadgeDTO{
+		CalculationID: &fullCalculation.ID,
+		Count:         len(fullCalculation.Fields),
+	})
+}
+
+// 9. GET /api/impulse_calculations - список (кроме удаленных и черновика)
+func (h *Handler) ListImpulseCalculations(ctx *gin.Context) {
+	status := ctx.Query("status")
+	from := ctx.Query("from")
+	to := ctx.Query("to")
+
+	calculations, err := h.Repository.GetImpulseCalculationsFiltered(status, from, to)
+	if err != nil {
+		h.errorHandler(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	var calculationDTOs []ds.ImpulseCalculationDTO
+	for _, calc := range calculations {
+		dto := ds.ImpulseCalculationDTO{
+			ID:           calc.ID,
+			UserID:       calc.UserID,
+			Status:       calc.Status,
+			Temperature:  calc.Temperature,
+			DateCreated:  calc.DateCreated,
+			DateFormed:   &calc.DateFormed,
+			DateAccepted: &calc.DateAccepted,
+			ModeratorID:  calc.ModeratorID,
+		}
+
+		if calc.DateFormed.IsZero() {
+			dto.DateFormed = nil
+		}
+		if calc.DateAccepted.IsZero() {
+			dto.DateAccepted = nil
+		}
+
+		if calc.User.ID != 0 {
+			dto.User = &ds.UserDTO{
+				ID:          calc.User.ID,
+				Login:       calc.User.Login,
+				IsModerator: calc.User.IsModerator,
+			}
+		}
+		if calc.Moderator.ID != 0 {
+			dto.Moderator = &ds.UserDTO{
+				ID:          calc.Moderator.ID,
+				Login:       calc.Moderator.Login,
+				IsModerator: calc.Moderator.IsModerator,
+			}
+		}
+
+		calculationDTOs = append(calculationDTOs, dto)
+	}
+
+	ctx.JSON(http.StatusOK, calculationDTOs)
+}
+
+// 10. GET /api/impulse_calculations/:id - одна запись
+func (h *Handler) GetImpulseCalculationAPI(ctx *gin.Context) {
+	id, err := strconv.Atoi(ctx.Param("id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	calculation, err := h.Repository.GetImpulseCalculationWithGases(uint(id))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusNotFound, err)
+		return
+	}
+
+	var fields []ds.ImpulseCalculationFieldDTO
+	for _, field := range calculation.Fields {
+		imageURL := &field.Gas.ImageURL
+		if field.Gas.ImageURL == "" {
+			imageURL = nil
+		}
+
+		fields = append(fields, ds.ImpulseCalculationFieldDTO{
+			ImpulseCalculationID: field.ImpulseCalculationID,
+			GasID:                field.GasID,
+			Mass:                 field.Mass,
+			Impulse:              field.Impulse,
+			Gas: &ds.GasDTO{
+				ID:          field.Gas.ID,
+				Title:       field.Gas.Title,
+				Description: field.Gas.Description,
+				ImageURL:    imageURL,
+			},
+		})
+	}
+
+	calculationDTO := ds.ImpulseCalculationDTO{
+		ID:           calculation.ID,
+		UserID:       calculation.UserID,
+		Status:       calculation.Status,
+		Temperature:  calculation.Temperature,
+		DateCreated:  calculation.DateCreated,
+		DateFormed:   &calculation.DateFormed,
+		DateAccepted: &calculation.DateAccepted,
+		ModeratorID:  calculation.ModeratorID,
+		Fields:       fields,
+	}
+
+	if calculation.DateFormed.IsZero() {
+		calculationDTO.DateFormed = nil
+	}
+	if calculation.DateAccepted.IsZero() {
+		calculationDTO.DateAccepted = nil
+	}
+
+	if calculation.User.ID != 0 {
+		calculationDTO.User = &ds.UserDTO{
+			ID:          calculation.User.ID,
+			Login:       calculation.User.Login,
+			IsModerator: calculation.User.IsModerator,
+		}
+	}
+	if calculation.Moderator.ID != 0 {
+		calculationDTO.Moderator = &ds.UserDTO{
+			ID:          calculation.Moderator.ID,
+			Login:       calculation.Moderator.Login,
+			IsModerator: calculation.Moderator.IsModerator,
+		}
+	}
+
+	ctx.JSON(http.StatusOK, calculationDTO)
+}
+
+// 11. PUT /api/impulse_calculations/:id - изменения полей заявки
+func (h *Handler) UpdateImpulseCalculation(ctx *gin.Context) {
+	id, err := strconv.Atoi(ctx.Param("id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	var req ds.ImpulseCalculationUpdateRequest
+	if err := ctx.BindJSON(&req); err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := h.Repository.UpdateImpulseCalculationUserFields(uint(id), req); err != nil {
+		h.errorHandler(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	ctx.JSON(http.StatusNoContent, gin.H{
+		"message": "Данные расчета обновлены",
+	})
+}
+
+// 12. PUT /api/impulse_calculations/:id/form - сформировать создателем
+func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
+	id, err := strconv.Atoi(ctx.Param("id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	userID := h.GetCurrentUserID()
+	if err := h.Repository.FormImpulseCalculation(uint(id), userID); err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusNoContent, gin.H{
+		"message": "Расчет сформирован",
+	})
+}
+
+// 13. PUT /api/impulse_calculations/:id/resolve - завершить/отклонить модератором
+func (h *Handler) ResolveImpulseCalculation(ctx *gin.Context) {
+	id, err := strconv.Atoi(ctx.Param("id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	var req ds.ImpulseCalculationStatusUpdateRequest
+	if err := ctx.BindJSON(&req); err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	moderatorID := h.GetCurrentUserID()
+	if err := h.Repository.ResolveImpulseCalculation(uint(id), moderatorID, req.Status); err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusNoContent, gin.H{
+		"message": "Расчет обработан модератором",
+	})
+}
+
+// 14. DELETE /api/impulse_calculations/:id - удаление
+func (h *Handler) DeleteImpulseCalculationAPI(ctx *gin.Context) {
+	id, err := strconv.Atoi(ctx.Param("id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	userID := h.GetCurrentUserID()
+
+	calc, err := h.Repository.GetImpulseCalculationByID(uint(id))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusNotFound, err)
+		return
+	}
+
+	if calc.UserID != userID {
+		h.errorHandler(ctx, http.StatusForbidden, fmt.Errorf("only creator can delete calculation"))
+		return
+	}
+
+	if err := h.Repository.LogicallyDeleteImpulseCalculation(uint(id)); err != nil {
+		h.errorHandler(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	ctx.JSON(http.StatusNoContent, gin.H{
+		"message": "Расчет удален",
+	})
+}
+
+// 15. DELETE /api/impulse_calculations/:id/gases/:gas_id - удаление из расчета
+func (h *Handler) RemoveGasFromImpulseCalculation(ctx *gin.Context) {
+	calculationID, err := strconv.Atoi(ctx.Param("id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	gasID, err := strconv.Atoi(ctx.Param("gas_id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := h.Repository.RemoveGasFromImpulseCalculation(uint(calculationID), uint32(gasID)); err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx.JSON(http.StatusNoContent, gin.H{
+		"message": "Газ удален из расчета",
+	})
+}
+
+// 16. PUT /api/impulse_calculations/:id/gases/:gas_id - изменение в расчете
+func (h *Handler) UpdateImpulseCalculationGas(ctx *gin.Context) {
+	calculationID, err := strconv.Atoi(ctx.Param("id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, fmt.Errorf("invalid calculation ID"))
+		return
+	}
+
+	gasID, err := strconv.Atoi(ctx.Param("gas_id"))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, fmt.Errorf("invalid gas ID"))
+		return
+	}
+
+	var req ds.ImpulseCalculationFieldUpdateRequest
+	if err := ctx.BindJSON(&req); err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, fmt.Errorf("invalid request data: %v", err))
+		return
+	}
+
+	if req.Mass == nil && req.Impulse == nil {
+		h.errorHandler(ctx, http.StatusBadRequest, fmt.Errorf("no fields to update"))
+		return
+	}
+
+	if err := h.Repository.UpdateImpulseCalculationGas(uint(calculationID), uint32(gasID), req); err != nil {
+		h.errorHandler(ctx, http.StatusBadRequest, fmt.Errorf("failed to update gas in calculation: %v", err))
+		return
+	}
+
+	response := gin.H{
+		"message":        "Газ в расчете успешно обновлен",
+		"calculation_id": calculationID,
+		"gas_id":         gasID,
+	}
+
+	if req.Mass != nil {
+		response["mass"] = *req.Mass
+	}
+	if req.Impulse != nil {
+		response["impulse"] = *req.Impulse
+	}
+
+	ctx.JSON(http.StatusOK, response)
 }

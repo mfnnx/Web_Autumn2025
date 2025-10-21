@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>{{ .data.Gas.Title }} · Описание</title>
+  <link rel="stylesheet" href="/static/styles/gas_info.css"/>
+</head>
+<body>
+<header class="topbar">
+  <a href="/gases" class="brand">
+    <img src="http://localhost:9000/img/logo.svg" class="logo" alt="UNIVERSE">
+  </a>
+</header>
+<div class="site-header"></div>
+
+<main class="container">
+  <section class="panel">
+    <div class="cards-rocket">
+      <article class="card-rocket">
+        <div class="thumb-wrap">
+          <img class="thumb" src="{{ .data.Gas.ImageURL }}" alt="{{ .data.Gas.Title }}">
+        </div>
+
+        <div class="card-info">
+          <div class="card-title">{{ .data.Gas.Title }}</div>
+        </div>
+      </article>
+    </div>
+
+    <article class="copy">
+      {{ .data.Gas.Description }}
+    </article>
+  </section>
+</main>
+</body>
+</html>
