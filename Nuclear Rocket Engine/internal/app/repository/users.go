@@ -18,6 +18,14 @@ func (r *Repository) GetUserByID(id uint) (ds.User, error) {
 	return user, nil
 }
 
+func (r *Repository) GetUserByUsername(login string) (ds.User, error) {
+	var user ds.User
+	if err := r.db.Where("login = ?", login).First(&user).Error; err != nil {
+		return ds.User{}, err
+	}
+	return user, nil
+}
+
 func (r *Repository) UpdateUser(id uint, req ds.UserUpdateRequest) error {
 	updates := make(map[string]interface{})
 
@@ -40,12 +48,4 @@ func (r *Repository) UpdateUser(id uint, req ds.UserUpdateRequest) error {
 	}
 
 	return r.db.Model(&ds.User{}).Where("id = ?", id).Updates(updates).Error
-}
-
-func (r *Repository) GetUserByUsername(login string) (ds.User, error) {
-	var user ds.User
-	if err := r.db.Where("login = ?", login).First(&user).Error; err != nil {
-		return ds.User{}, err
-	}
-	return user, nil
 }

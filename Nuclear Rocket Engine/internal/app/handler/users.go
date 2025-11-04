@@ -6,44 +6,19 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"golang.org/x/crypto/bcrypt"
 )
 
-// 17. POST /api/users - регистрация
-func (h *Handler) Register(ctx *gin.Context) {
-	var req ds.UserRegisterRequest
-	if err := ctx.BindJSON(&req); err != nil {
-		h.errorHandler(ctx, http.StatusBadRequest, err)
-		return
-	}
-
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-	if err != nil {
-		h.errorHandler(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	user := ds.User{
-		Login:          req.Login,
-		HashedPassword: string(hashedPassword),
-		IsModerator:    false,
-	}
-
-	if err := h.Repository.CreateUser(&user); err != nil {
-		h.errorHandler(ctx, http.StatusInternalServerError, err)
-		return
-	}
-
-	userDTO := ds.UserDTO{
-		ID:          user.ID,
-		Login:       user.Login,
-		IsModerator: user.IsModerator,
-	}
-
-	ctx.JSON(http.StatusCreated, userDTO)
-}
-
-// 18. GET /api/users/:id - полей пользователя после аутентификации
+// @Summary Получить данные пользователя
+// @Description Возвращает информацию о пользователе для личного кабинета
+// @Tags Пользователи
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID пользователя"
+// @Success 200 {object} ds.UserDTO "Данные пользователя"
+// @Failure 400 {object} object "Неверный ID"
+// @Failure 404 {object} object "Пользователь не найден"
+// @Router /users/{id} [get]
 func (h *Handler) GetUserData(ctx *gin.Context) {
 	idStr := ctx.Param("id")
 
@@ -67,7 +42,18 @@ func (h *Handler) GetUserData(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, userDTO)
 }
 
-// 19. PUT /api/users/:id - пользователя (личный кабинет)
+// @Summary Обновить данные пользователя
+// @Description Изменяет информацию о пользователе (личный кабинет)
+// @Tags Пользователи
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID пользователя"
+// @Param user body ds.UserUpdateRequest true "Обновленные данные пользователя"
+// @Success 204 {object} object "Данные обновлены"
+// @Failure 400 {object} object "Неверные данные"
+// @Failure 500 {object} object "Внутренняя ошибка сервера"
+// @Router /users/{id} [put]
 func (h *Handler) UpdateUserData(ctx *gin.Context) {
 	id, err := strconv.ParseUint(ctx.Param("id"), 10, 64)
 	if err != nil {
@@ -87,43 +73,5 @@ func (h *Handler) UpdateUserData(ctx *gin.Context) {
 	}
 	ctx.JSON(http.StatusNoContent, gin.H{
 		"message": "Данные пользователя обновлены",
-	})
-}
-
-// 20. POST /api/auth/login - аутентификация
-func (h *Handler) Login(ctx *gin.Context) {
-	var req ds.UserLoginRequest
-	if err := ctx.BindJSON(&req); err != nil {
-		h.errorHandler(ctx, http.StatusBadRequest, err)
-		return
-	}
-
-	user, err := h.Repository.GetUserByUsername(req.Login)
-	if err != nil {
-		h.errorHandler(ctx, http.StatusUnauthorized, err)
-		return
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(req.Password)); err != nil {
-		h.errorHandler(ctx, http.StatusUnauthorized, err)
-		return
-	}
-
-	response := ds.LoginResponse{
-		Token: "the_really_good_token",
-		User: ds.UserDTO{
-			ID:          user.ID,
-			Login:       user.Login,
-			IsModerator: user.IsModerator,
-		},
-	}
-
-	ctx.JSON(http.StatusOK, response)
-}
-
-// 21. POST /api/auth/logout - деавторизация
-func (h *Handler) Logout(ctx *gin.Context) {
-	ctx.JSON(http.StatusOK, gin.H{
-		"message": "Деавторизация прошла успешно",
 	})
 }

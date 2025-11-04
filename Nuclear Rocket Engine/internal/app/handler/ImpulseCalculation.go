@@ -208,9 +208,17 @@ func (h *Handler) DeleteImpulseCalculation(ctx *gin.Context) {
 	ctx.Redirect(http.StatusMovedPermanently, "/gases")
 }
 
-// 8. GET /api/impulse_calculations/cart - иконка корзины
+// @Summary Получить иконку корзины
+// @Description Возвращает информацию о черновике расчета пользователя
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} ds.CartBadgeDTO "Информация о корзине"
+// @Failure 500 {object} object "Внутренняя ошибка сервера"
+// @Router /impulse_calculations/cart [get]
 func (h *Handler) GetCartBadge(ctx *gin.Context) {
-	userID := h.GetCurrentUserID()
+	userID := h.GetCurrentUserID(ctx)
 	draft, err := h.Repository.GetDraftCalculation(userID)
 	if err != nil {
 		ctx.JSON(http.StatusOK, ds.CartBadgeDTO{
@@ -232,7 +240,18 @@ func (h *Handler) GetCartBadge(ctx *gin.Context) {
 	})
 }
 
-// 9. GET /api/impulse_calculations - список (кроме удаленных и черновика)
+// @Summary Получить список расчетов с фильтрацией
+// @Description Возвращает список расчетов импульса с фильтрацией по статусу и дате
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Param authorization header string true "JWT Token in format: Bearer {token}"
+// @Param status query string false "Фильтр по статусу"
+// @Param from query string false "Начальная дата (YYYY-MM-DD)"
+// @Param to query string false "Конечная дата (YYYY-MM-DD)"
+// @Success 200 {array} ds.ImpulseCalculationDTO "Список расчетов"
+// @Failure 500 {object} object "Внутренняя ошибка сервера"
+// @Router /impulse_calculations [get]
 func (h *Handler) ListImpulseCalculations(ctx *gin.Context) {
 	status := ctx.Query("status")
 	from := ctx.Query("from")
@@ -285,7 +304,17 @@ func (h *Handler) ListImpulseCalculations(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, calculationDTOs)
 }
 
-// 10. GET /api/impulse_calculations/:id - одна запись
+// @Summary Получить информацию о расчете
+// @Description Возвращает детальную информацию о расчете импульса с газами
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID расчета"
+// @Success 200 {object} ds.ImpulseCalculationDTO "Информация о расчете"
+// @Failure 400 {object} object "Неверный ID"
+// @Failure 404 {object} object "Расчет не найден"
+// @Router /impulse_calculations/{id} [get]
 func (h *Handler) GetImpulseCalculationAPI(ctx *gin.Context) {
 	id, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {
@@ -357,7 +386,18 @@ func (h *Handler) GetImpulseCalculationAPI(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, calculationDTO)
 }
 
-// 11. PUT /api/impulse_calculations/:id - изменения полей заявки
+// @Summary Обновить расчет импульса
+// @Description Изменяет поля расчета импульса
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID расчета"
+// @Param calculation body ds.ImpulseCalculationUpdateRequest true "Обновленные данные расчета"
+// @Success 204 {object} object "Расчет обновлен"
+// @Failure 400 {object} object "Неверные данные"
+// @Failure 500 {object} object "Внутренняя ошибка сервера"
+// @Router /impulse_calculations/{id} [put]
 func (h *Handler) UpdateImpulseCalculation(ctx *gin.Context) {
 	id, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {
@@ -381,7 +421,16 @@ func (h *Handler) UpdateImpulseCalculation(ctx *gin.Context) {
 	})
 }
 
-// 12. PUT /api/impulse_calculations/:id/form - сформировать создателем
+// @Summary Сформировать расчет
+// @Description Отмечает расчет как сформированный создателем
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID расчета"
+// @Success 204 {object} object "Расчет сформирован"
+// @Failure 400 {object} object "Ошибка формирования"
+// @Router /impulse_calculations/{id}/form [put]
 func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
 	id, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {
@@ -389,7 +438,7 @@ func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
 		return
 	}
 
-	userID := h.GetCurrentUserID()
+	userID := h.GetCurrentUserID(ctx)
 	if err := h.Repository.FormImpulseCalculation(uint(id), userID); err != nil {
 		h.errorHandler(ctx, http.StatusBadRequest, err)
 		return
@@ -400,7 +449,18 @@ func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
 	})
 }
 
-// 13. PUT /api/impulse_calculations/:id/resolve - завершить/отклонить модератором
+// @Summary Завершить/отклонить расчет
+// @Description Обрабатывает расчет модератором (завершение или отклонение)
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID расчета"
+// @Param calculation body ds.ImpulseCalculationStatusUpdateRequest true "Статус расчета"
+// @Success 204 {object} object "Расчет обработан"
+// @Failure 400 {object} object "Неверный статус"
+// @Failure 403 {object} object "Недостаточно прав"
+// @Router /impulse_calculations/{id}/resolve [put]
 func (h *Handler) ResolveImpulseCalculation(ctx *gin.Context) {
 	id, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {
@@ -414,7 +474,7 @@ func (h *Handler) ResolveImpulseCalculation(ctx *gin.Context) {
 		return
 	}
 
-	moderatorID := h.GetCurrentUserID()
+	moderatorID := h.GetCurrentUserID(ctx)
 	if err := h.Repository.ResolveImpulseCalculation(uint(id), moderatorID, req.Status); err != nil {
 		h.errorHandler(ctx, http.StatusBadRequest, err)
 		return
@@ -425,7 +485,18 @@ func (h *Handler) ResolveImpulseCalculation(ctx *gin.Context) {
 	})
 }
 
-// 14. DELETE /api/impulse_calculations/:id - удаление
+// @Summary Удалить расчет
+// @Description Удаляет расчет (логическое удаление)
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID расчета"
+// @Success 204 {object} object "Расчет удален"
+// @Failure 400 {object} object "Неверный ID"
+// @Failure 403 {object} object "Доступ запрещен"
+// @Failure 404 {object} object "Расчет не найден"
+// @Router /impulse_calculations/{id} [delete]
 func (h *Handler) DeleteImpulseCalculationAPI(ctx *gin.Context) {
 	id, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {
@@ -433,7 +504,7 @@ func (h *Handler) DeleteImpulseCalculationAPI(ctx *gin.Context) {
 		return
 	}
 
-	userID := h.GetCurrentUserID()
+	userID := h.GetCurrentUserID(ctx)
 
 	calc, err := h.Repository.GetImpulseCalculationByID(uint(id))
 	if err != nil {
@@ -456,7 +527,17 @@ func (h *Handler) DeleteImpulseCalculationAPI(ctx *gin.Context) {
 	})
 }
 
-// 15. DELETE /api/impulse_calculations/:id/gases/:gas_id - удаление из расчета
+// @Summary Удалить газ из расчета
+// @Description Удаляет газ из расчета импульса
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID расчета"
+// @Param gas_id path int true "ID газа"
+// @Success 204 {object} object "Газ удален из расчета"
+// @Failure 400 {object} object "Неверные ID"
+// @Router /impulse_calculations/{id}/gases/{gas_id} [delete]
 func (h *Handler) RemoveGasFromImpulseCalculation(ctx *gin.Context) {
 	calculationID, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {
@@ -480,7 +561,18 @@ func (h *Handler) RemoveGasFromImpulseCalculation(ctx *gin.Context) {
 	})
 }
 
-// 16. PUT /api/impulse_calculations/:id/gases/:gas_id - изменение в расчете
+// @Summary Обновить газ в расчете
+// @Description Изменяет параметры газа в расчете импульса
+// @Tags Расчеты импульса
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path int true "ID расчета"
+// @Param gas_id path int true "ID газа"
+// @Param field body ds.ImpulseCalculationFieldUpdateRequest true "Обновленные параметры газа"
+// @Success 200 {object} object "Газ обновлен"
+// @Failure 400 {object} object "Неверные данные"
+// @Router /impulse_calculations/{id}/gases/{gas_id} [put]
 func (h *Handler) UpdateImpulseCalculationGas(ctx *gin.Context) {
 	calculationID, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {

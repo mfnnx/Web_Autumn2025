@@ -96,6 +96,11 @@ type CartBadgeDTO struct {
 	Count         int   `json:"count"`
 }
 
+type LoginRequest struct {
+	Login    string `json:"login"`
+	Password string `json:"password"`
+}
+
 // Auth DTOs
 type LoginResponse struct {
 	Token string  `json:"token"`

@@ -1,0 +1,849 @@
+basePath: /api
+definitions:
+  ds.CartBadgeDTO:
+    properties:
+      calculation_id:
+        type: integer
+      count:
+        type: integer
+    type: object
+  ds.GasCreateRequest:
+    properties:
+      description:
+        type: string
+      image_url:
+        type: string
+      title:
+        type: string
+    required:
+    - description
+    - title
+    type: object
+  ds.GasDTO:
+    properties:
+      description:
+        type: string
+      id:
+        type: integer
+      image_url:
+        type: string
+      title:
+        type: string
+    type: object
+  ds.GasUpdateRequest:
+    properties:
+      description:
+        type: string
+      image_url:
+        type: string
+      title:
+        type: string
+    type: object
+  ds.ImpulseCalculationDTO:
+    properties:
+      date_accepted:
+        type: string
+      date_created:
+        type: string
+      date_formed:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/ds.ImpulseCalculationFieldDTO'
+        type: array
+      id:
+        type: integer
+      moderator:
+        $ref: '#/definitions/ds.UserDTO'
+      moderator_id:
+        type: integer
+      status:
+        type: string
+      temperature:
+        type: number
+      user:
+        $ref: '#/definitions/ds.UserDTO'
+      user_id:
+        type: integer
+    type: object
+  ds.ImpulseCalculationFieldDTO:
+    properties:
+      gas:
+        $ref: '#/definitions/ds.GasDTO'
+      gas_id:
+        type: integer
+      impulse:
+        type: number
+      impulse_calculation_id:
+        type: integer
+      mass:
+        type: number
+    type: object
+  ds.ImpulseCalculationFieldUpdateRequest:
+    properties:
+      impulse:
+        type: number
+      mass:
+        type: number
+    type: object
+  ds.ImpulseCalculationStatusUpdateRequest:
+    properties:
+      status:
+        description: '"FORMED" | "REJECTED" | "COMPLETED"'
+        type: string
+    required:
+    - status
+    type: object
+  ds.ImpulseCalculationUpdateRequest:
+    properties:
+      temperature:
+        type: number
+    type: object
+  ds.LoginRequest:
+    properties:
+      login:
+        type: string
+      password:
+        type: string
+    type: object
+  ds.LoginResponse:
+    properties:
+      token:
+        type: string
+      user:
+        $ref: '#/definitions/ds.UserDTO'
+    type: object
+  ds.PaginatedResponse:
+    properties:
+      items: {}
+      total:
+        type: integer
+    type: object
+  ds.UserDTO:
+    properties:
+      id:
+        type: integer
+      is_moderator:
+        type: boolean
+      login:
+        type: string
+    type: object
+  ds.UserUpdateRequest:
+    properties:
+      is_moderator:
+        type: boolean
+      login:
+        type: string
+      password:
+        type: string
+    type: object
+  handler.registerReq:
+    properties:
+      login:
+        type: string
+      password:
+        type: string
+    type: object
+  handler.registerResp:
+    properties:
+      ok:
+        type: boolean
+    type: object
+host: localhost:8080
+info:
+  contact:
+    email: bitop@spatecon.ru
+    name: API Support
+    url: https://vk.com/bmstu_schedule
+  description: Bmstu Open IT Platform
+  license:
+    name: AS IS (NO WARRANTY)
+  title: Nuclear_Rocket_Engine
+  version: "1.0"
+paths:
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Выполняет вход пользователя в систему и возвращает JWT токен
+      parameters:
+      - description: Данные для входа
+        in: body
+        name: login
+        required: true
+        schema:
+          $ref: '#/definitions/ds.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Успешная аутентификация
+          schema:
+            $ref: '#/definitions/ds.LoginResponse'
+        "400":
+          description: Неверный формат запроса
+          schema:
+            type: object
+        "401":
+          description: Неверные учетные данные
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      summary: Аутентификация пользователя
+      tags:
+      - Аутентификация
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Выполняет выход пользователя и добавляет токен в черный список
+      parameters:
+      - description: Bearer {token}
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Успешный выход
+          schema:
+            type: object
+        "400":
+          description: Неверный токен
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Выход из системы
+      tags:
+      - Аутентификация
+  /gases:
+    get:
+      consumes:
+      - application/json
+      description: Возвращает список газов с возможностью фильтрации по названию
+      parameters:
+      - description: Фильтр по названию газа
+        in: query
+        name: title
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Список газов
+          schema:
+            $ref: '#/definitions/ds.PaginatedResponse'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Получить список газов с фильтрацией
+      tags:
+      - Газы
+    post:
+      consumes:
+      - application/json
+      description: Добавляет новый газ в систему (без изображения)
+      parameters:
+      - description: Данные газа
+        in: body
+        name: gas
+        required: true
+        schema:
+          $ref: '#/definitions/ds.GasCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Созданный газ
+          schema:
+            $ref: '#/definitions/ds.GasDTO'
+        "400":
+          description: Неверные данные
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Создать новый газ
+      tags:
+      - Газы
+  /gases/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Удаляет газ из системы вместе с его изображением
+      parameters:
+      - description: ID газа
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Газ удален
+          schema:
+            type: object
+        "400":
+          description: Неверный ID
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Удалить газ
+      tags:
+      - Газы
+    get:
+      consumes:
+      - application/json
+      description: Возвращает детальную информацию о конкретном газе
+      parameters:
+      - description: ID газа
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Информация о газе
+          schema:
+            $ref: '#/definitions/ds.GasDTO'
+        "400":
+          description: Неверный ID
+          schema:
+            type: object
+        "404":
+          description: Газ не найден
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Получить информацию о газе
+      tags:
+      - Газы
+    put:
+      consumes:
+      - application/json
+      description: Изменяет информацию о существующем газе
+      parameters:
+      - description: ID газа
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Обновленные данные газа
+        in: body
+        name: gas
+        required: true
+        schema:
+          $ref: '#/definitions/ds.GasUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Обновленный газ
+          schema:
+            $ref: '#/definitions/ds.GasDTO'
+        "400":
+          description: Неверные данные
+          schema:
+            type: object
+        "404":
+          description: Газ не найден
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Обновить информацию о газе
+      tags:
+      - Газы
+  /gases/{id}/image:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Загружает изображение для газа, заменяя существующее
+      parameters:
+      - description: ID газа
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Файл изображения
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: URL загруженного изображения
+          schema:
+            type: object
+        "400":
+          description: Неверный файл или ID
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Добавить изображение для газа
+      tags:
+      - Газы
+  /impulse_calculations:
+    get:
+      consumes:
+      - application/json
+      description: Возвращает список расчетов импульса с фильтрацией по статусу и
+        дате
+      parameters:
+      - description: 'JWT Token in format: Bearer {token}'
+        in: header
+        name: authorization
+        required: true
+        type: string
+      - description: Фильтр по статусу
+        in: query
+        name: status
+        type: string
+      - description: Начальная дата (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: Конечная дата (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Список расчетов
+          schema:
+            items:
+              $ref: '#/definitions/ds.ImpulseCalculationDTO'
+            type: array
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      summary: Получить список расчетов с фильтрацией
+      tags:
+      - Расчеты импульса
+  /impulse_calculations/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Удаляет расчет (логическое удаление)
+      parameters:
+      - description: ID расчета
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Расчет удален
+          schema:
+            type: object
+        "400":
+          description: Неверный ID
+          schema:
+            type: object
+        "403":
+          description: Доступ запрещен
+          schema:
+            type: object
+        "404":
+          description: Расчет не найден
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Удалить расчет
+      tags:
+      - Расчеты импульса
+    get:
+      consumes:
+      - application/json
+      description: Возвращает детальную информацию о расчете импульса с газами
+      parameters:
+      - description: ID расчета
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Информация о расчете
+          schema:
+            $ref: '#/definitions/ds.ImpulseCalculationDTO'
+        "400":
+          description: Неверный ID
+          schema:
+            type: object
+        "404":
+          description: Расчет не найден
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Получить информацию о расчете
+      tags:
+      - Расчеты импульса
+    put:
+      consumes:
+      - application/json
+      description: Изменяет поля расчета импульса
+      parameters:
+      - description: ID расчета
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Обновленные данные расчета
+        in: body
+        name: calculation
+        required: true
+        schema:
+          $ref: '#/definitions/ds.ImpulseCalculationUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Расчет обновлен
+          schema:
+            type: object
+        "400":
+          description: Неверные данные
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Обновить расчет импульса
+      tags:
+      - Расчеты импульса
+  /impulse_calculations/{id}/form:
+    put:
+      consumes:
+      - application/json
+      description: Отмечает расчет как сформированный создателем
+      parameters:
+      - description: ID расчета
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Расчет сформирован
+          schema:
+            type: object
+        "400":
+          description: Ошибка формирования
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Сформировать расчет
+      tags:
+      - Расчеты импульса
+  /impulse_calculations/{id}/gases/{gas_id}:
+    delete:
+      consumes:
+      - application/json
+      description: Удаляет газ из расчета импульса
+      parameters:
+      - description: ID расчета
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: ID газа
+        in: path
+        name: gas_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Газ удален из расчета
+          schema:
+            type: object
+        "400":
+          description: Неверные ID
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Удалить газ из расчета
+      tags:
+      - Расчеты импульса
+    put:
+      consumes:
+      - application/json
+      description: Изменяет параметры газа в расчете импульса
+      parameters:
+      - description: ID расчета
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: ID газа
+        in: path
+        name: gas_id
+        required: true
+        type: integer
+      - description: Обновленные параметры газа
+        in: body
+        name: field
+        required: true
+        schema:
+          $ref: '#/definitions/ds.ImpulseCalculationFieldUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Газ обновлен
+          schema:
+            type: object
+        "400":
+          description: Неверные данные
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Обновить газ в расчете
+      tags:
+      - Расчеты импульса
+  /impulse_calculations/{id}/resolve:
+    put:
+      consumes:
+      - application/json
+      description: Обрабатывает расчет модератором (завершение или отклонение)
+      parameters:
+      - description: ID расчета
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Статус расчета
+        in: body
+        name: calculation
+        required: true
+        schema:
+          $ref: '#/definitions/ds.ImpulseCalculationStatusUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Расчет обработан
+          schema:
+            type: object
+        "400":
+          description: Неверный статус
+          schema:
+            type: object
+        "403":
+          description: Недостаточно прав
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Завершить/отклонить расчет
+      tags:
+      - Расчеты импульса
+  /impulse_calculations/cart:
+    get:
+      consumes:
+      - application/json
+      description: Возвращает информацию о черновике расчета пользователя
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Информация о корзине
+          schema:
+            $ref: '#/definitions/ds.CartBadgeDTO'
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Получить иконку корзины
+      tags:
+      - Расчеты импульса
+  /impulse_calculations/draft/gases/{gas_id}:
+    post:
+      consumes:
+      - application/json
+      description: Добавляет газ в черновик расчета импульса пользователя
+      parameters:
+      - description: ID газа
+        in: path
+        name: gas_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Газ добавлен в черновик
+          schema:
+            type: object
+        "400":
+          description: Неверный ID газа
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Добавить газ в заявку-черновик
+      tags:
+      - Расчеты импульса
+  /users:
+    post:
+      consumes:
+      - application/json
+      description: Создает нового пользователя в системе
+      parameters:
+      - description: Данные для регистрации
+        in: body
+        name: user
+        required: true
+        schema:
+          $ref: '#/definitions/handler.registerReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Успешная регистрация
+          schema:
+            $ref: '#/definitions/handler.registerResp'
+        "400":
+          description: Неверные данные
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      summary: Регистрация пользователя
+      tags:
+      - Пользователи
+  /users/{id}:
+    get:
+      consumes:
+      - application/json
+      description: Возвращает информацию о пользователе для личного кабинета
+      parameters:
+      - description: ID пользователя
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Данные пользователя
+          schema:
+            $ref: '#/definitions/ds.UserDTO'
+        "400":
+          description: Неверный ID
+          schema:
+            type: object
+        "404":
+          description: Пользователь не найден
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Получить данные пользователя
+      tags:
+      - Пользователи
+    put:
+      consumes:
+      - application/json
+      description: Изменяет информацию о пользователе (личный кабинет)
+      parameters:
+      - description: ID пользователя
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Обновленные данные пользователя
+        in: body
+        name: user
+        required: true
+        schema:
+          $ref: '#/definitions/ds.UserUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Данные обновлены
+          schema:
+            type: object
+        "400":
+          description: Неверные данные
+          schema:
+            type: object
+        "500":
+          description: Внутренняя ошибка сервера
+          schema:
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Обновить данные пользователя
+      tags:
+      - Пользователи
+schemes:
+- https
+- http
+swagger: "2.0"
