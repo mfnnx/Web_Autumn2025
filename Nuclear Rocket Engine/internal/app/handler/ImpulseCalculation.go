@@ -23,6 +23,7 @@ func calculateGammaFromMolarMass(MolarMass, temperature float32) float32 {
 	if MolarMass > 0.004 { // тяжелее гелия
 		gamma = 1.4
 	}
+
 	if MolarMass > 0.028 { // тяжелее азота
 		gamma = 1.3
 	}
@@ -253,55 +254,101 @@ func (h *Handler) GetCartBadge(ctx *gin.Context) {
 // @Failure 500 {object} object "Внутренняя ошибка сервера"
 // @Router /impulse_calculations [get]
 func (h *Handler) ListImpulseCalculations(ctx *gin.Context) {
+	// 1. Считываем параметры
 	status := ctx.Query("status")
 	from := ctx.Query("from")
 	to := ctx.Query("to")
+	page, _ := strconv.Atoi(ctx.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(ctx.DefaultQuery("limit", "20"))
 
-	calculations, err := h.Repository.GetImpulseCalculationsFiltered(status, from, to)
+	// Флаг для теста (использовать индекс или нет)
+	useIndex := ctx.DefaultQuery("use_index", "true") != "false"
+
+	// 2. Определяем, кто делает запрос
+	currentUserID := h.GetCurrentUserID(ctx)
+	isModerator := ctx.GetBool("isModerator")
+
+	fmt.Printf("\n[DEBUG AUTH] Request by UserID=%d. IsModerator=%v\n", currentUserID, isModerator)
+
+	// 3. Определяем ID для фильтрации
+	filterUserID := 0
+
+	if isModerator {
+		// Модератор может фильтровать по юзеру
+		if queryUserID := ctx.Query("user_id"); queryUserID != "" && queryUserID != "all" {
+			if id, err := strconv.Atoi(queryUserID); err == nil {
+				filterUserID = id
+			}
+		}
+	} else {
+		// Обычный юзер видит только свое
+		filterUserID = int(currentUserID)
+	}
+
+	// 4. Запрос в базу
+	// (В репозитории должен быть добавлен .Preload("Fields") !)
+	paginatedResult, err := h.Repository.GetImpulseCalculationsFiltered(filterUserID, status, from, to, page, limit, useIndex)
 	if err != nil {
 		h.errorHandler(ctx, http.StatusInternalServerError, err)
 		return
 	}
 
-	var calculationDTOs []ds.ImpulseCalculationDTO
-	for _, calc := range calculations {
-		dto := ds.ImpulseCalculationDTO{
-			ID:           calc.ID,
-			UserID:       calc.UserID,
-			Status:       calc.Status,
-			Temperature:  calc.Temperature,
-			DateCreated:  calc.DateCreated,
-			DateFormed:   &calc.DateFormed,
-			DateAccepted: &calc.DateAccepted,
-			ModeratorID:  calc.ModeratorID,
+	var userStats []ds.UserStatDTO
+	if isModerator {
+		stats, err := h.Repository.GetUserStats()
+		if err == nil {
+			userStats = stats
+		} else {
+			fmt.Printf("[ERROR] GetUserStats failed: %v\n", err)
+			userStats = []ds.UserStatDTO{}
 		}
-
-		if calc.DateFormed.IsZero() {
-			dto.DateFormed = nil
-		}
-		if calc.DateAccepted.IsZero() {
-			dto.DateAccepted = nil
-		}
-
-		if calc.User.ID != 0 {
-			dto.User = &ds.UserDTO{
-				ID:          calc.User.ID,
-				Login:       calc.User.Login,
-				IsModerator: calc.User.IsModerator,
-			}
-		}
-		if calc.Moderator.ID != 0 {
-			dto.Moderator = &ds.UserDTO{
-				ID:          calc.Moderator.ID,
-				Login:       calc.Moderator.Login,
-				IsModerator: calc.Moderator.IsModerator,
-			}
-		}
-
-		calculationDTOs = append(calculationDTOs, dto)
 	}
 
-	ctx.JSON(http.StatusOK, calculationDTOs)
+	dbTimeMs := paginatedResult.QueryDuration.Seconds() * 1000.0
+
+	fmt.Printf("[BENCHMARK] Role=%v | FilterUserID=%d | UseIndex=%v | Time=%.2f ms | Total=%d\n",
+		isModerator, filterUserID, useIndex, dbTimeMs, paginatedResult.Total,
+	)
+
+	// 5. Маппинг данных (DTO)
+	calculationDTOs := make([]ds.ImpulseCalculationDTO, 0)
+
+	if paginatedResult.Items != nil {
+		for _, calc := range paginatedResult.Items {
+
+			// --- НОВЫЙ БЛОК: Маппинг полей (Fields) ---
+			var fieldsDTO []ds.ImpulseCalculationFieldDTO
+			for _, f := range calc.Fields {
+				fieldsDTO = append(fieldsDTO, ds.ImpulseCalculationFieldDTO{
+					ImpulseCalculationID: f.ImpulseCalculationID,
+					GasID:                f.GasID,
+					Mass:                 f.Mass,
+					Impulse:              f.Impulse, // Передаем импульс, чтобы фронт мог посчитать сумму
+				})
+			}
+			// ------------------------------------------
+
+			dto := ds.ImpulseCalculationDTO{
+				ID:           calc.ID,
+				UserID:       calc.UserID,
+				Status:       calc.Status,
+				Temperature:  calc.Temperature,
+				DateCreated:  calc.DateCreated,
+				DateFormed:   &calc.DateFormed,
+				DateAccepted: &calc.DateAccepted,
+				Fields:       fieldsDTO, // Вставляем список полей в DTO
+			}
+			calculationDTOs = append(calculationDTOs, dto)
+		}
+	}
+
+	// 6. Ответ
+	ctx.JSON(http.StatusOK, gin.H{
+		"items":      calculationDTOs,
+		"total":      paginatedResult.Total,
+		"time_ms":    dbTimeMs,
+		"user_stats": userStats,
+	})
 }
 
 // @Summary Получить информацию о расчете
@@ -431,6 +478,8 @@ func (h *Handler) UpdateImpulseCalculation(ctx *gin.Context) {
 // @Success 204 {object} object "Расчет сформирован"
 // @Failure 400 {object} object "Ошибка формирования"
 // @Router /impulse_calculations/{id}/form [put]
+// handler/handler.go
+
 func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
 	id, err := strconv.Atoi(ctx.Param("id"))
 	if err != nil {
@@ -439,14 +488,41 @@ func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
 	}
 
 	userID := h.GetCurrentUserID(ctx)
+
+	// 1. Получаем данные
+	calc, err := h.Repository.GetImpulseCalculationWithGases(uint(id))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusNotFound, err)
+		return
+	}
+
+	if calc.UserID != userID {
+		h.errorHandler(ctx, http.StatusForbidden, fmt.Errorf("only creator can form calculation"))
+		return
+	}
+
+	// 2. Считаем физику (ваша функция recalcImpulse)
+	calculatedFields := h.recalcImpulse(calc.Fields, calc.Temperature)
+
+	// 3. Сохраняем результаты в базу (циклом по газам)
+	for _, field := range calculatedFields {
+		val := field.Impulse
+		req := ds.ImpulseCalculationFieldUpdateRequest{Impulse: &val}
+
+		// Пишем в БД новое значение импульса
+		if err := h.Repository.UpdateImpulseCalculationGas(calc.ID, field.GasID, req); err != nil {
+			h.errorHandler(ctx, http.StatusInternalServerError, err)
+			return
+		}
+	}
+
+	// 4. Меняем статус на FORMED (вызов метода репозитория, который вы скинули)
 	if err := h.Repository.FormImpulseCalculation(uint(id), userID); err != nil {
 		h.errorHandler(ctx, http.StatusBadRequest, err)
 		return
 	}
 
-	ctx.JSON(http.StatusNoContent, gin.H{
-		"message": "Расчет сформирован",
-	})
+	ctx.JSON(http.StatusOK, gin.H{"message": "Calculated & Formed"})
 }
 
 // @Summary Завершить/отклонить расчет
@@ -616,4 +692,17 @@ func (h *Handler) UpdateImpulseCalculationGas(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, response)
+}
+
+// В handler/handler.go:
+func (h *Handler) ListImpulseCalculationsLite(c *gin.Context) {
+	calcs, err := h.Repository.ListImpulseCalculationsLite()
+	if err != nil {
+		h.errorHandler(c, http.StatusInternalServerError, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"items": calcs,
+	})
 }

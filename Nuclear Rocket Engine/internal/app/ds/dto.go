@@ -27,16 +27,18 @@ type UserUpdateRequest struct {
 
 // Gas DTOs
 type GasDTO struct {
-	ID          uint32  `json:"id"`
-	Title       string  `json:"title"`
-	Description string  `json:"description"`
-	ImageURL    *string `json:"image_url"`
+	ID          uint32   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	ImageURL    *string  `json:"image_url"`
+	MolarMass   *float32 `json:"molar_mass,omitempty"`
 }
 
 type GasCreateRequest struct {
-	Title       string  `json:"title" binding:"required"`
-	Description string  `json:"description" binding:"required"`
-	ImageURL    *string `json:"image_url"`
+	Title       string   `json:"title" binding:"required"`
+	Description string   `json:"description" binding:"required"`
+	ImageURL    *string  `json:"image_url"`
+	MolarMass   *float32 `json:"molar_mass,omitempty"`
 }
 
 type GasUpdateRequest struct {
@@ -126,3 +128,11 @@ type ImpulseCalculationStatsDTO struct {
 	FormedCount       int     `json:"formed_count"`
 	CompletedCount    int     `json:"completed_count"`
 }
+
+// Статистика по юзеру (для сайдбара)
+type UserStatDTO struct {
+	UserID int   `json:"user_id"`
+	Count  int64 `json:"count"`
+}
+
+// Ответ списка заявок: сам список + общее кол-во + статистика по юзерам

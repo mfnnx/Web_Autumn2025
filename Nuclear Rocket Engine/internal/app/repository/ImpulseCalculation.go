@@ -2,11 +2,30 @@ package repository
 
 import (
 	"Nuclear_Rocket_Engine/internal/app/ds"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+type PaginatedCalculations struct {
+	Items         []ds.ImpulseCalculation
+	Total         int64
+	QueryDuration time.Duration
+}
+
+type PostgresExplainResponse []struct {
+	ExecutionTime float64 `json:"Execution Time"`
+	PlanningTime  float64 `json:"Planning Time"`
+}
+
+type ExplainResult struct {
+	ExecutionTime float64 `json:"Execution Time"`
+	PlanningTime  float64 `json:"Planning Time"`
+}
 
 func (r *Repository) CreateImpulseCalculation(userID uint) (ds.ImpulseCalculation, error) {
 	calc := ds.ImpulseCalculation{
@@ -65,6 +84,13 @@ func (r *Repository) AddGasToCalculation(calcID uint, gasID uint32, mass float32
 		return err
 	}
 
+	// --- ИСПРАВЛЕНИЕ: ПРИНУДИТЕЛЬНО БЕРЕМ МАССУ ИЗ БД ---
+	// Если у газа задана молярная масса, используем её вместо той, что пришла (1)
+	if gas.MolarMass > 0 {
+		mass = gas.MolarMass
+	}
+	// ----------------------------------------------------
+
 	var existing ds.ImpulseCalculationField
 	check := r.db.Where(
 		"impulse_calculation_id = ? AND gas_id = ?",
@@ -72,6 +98,7 @@ func (r *Repository) AddGasToCalculation(calcID uint, gasID uint32, mass float32
 	).First(&existing)
 
 	if check.Error == nil {
+		// Если газ уже есть, добавляем молярную массу к существующей
 		existing.Mass += mass
 		// Impulse будет пересчитан при отображении
 		existing.Impulse = 0
@@ -84,7 +111,7 @@ func (r *Repository) AddGasToCalculation(calcID uint, gasID uint32, mass float32
 	item := ds.ImpulseCalculationField{
 		ImpulseCalculationID: calcID,
 		GasID:                gasID,
-		Mass:                 mass,
+		Mass:                 mass, // Сюда теперь попадет gas.MolarMass
 		Impulse:              0,
 	}
 	return r.db.Create(&item).Error
@@ -134,36 +161,9 @@ func (r *Repository) GetImpulseCalculationWithGases(calcID uint) (ds.ImpulseCalc
 	return calc, nil
 }
 
-func (r *Repository) GetImpulseCalculationsFiltered(status, from, to string) ([]ds.ImpulseCalculation, error) {
-	var calculations []ds.ImpulseCalculation
-	query := r.db.Preload("User").Preload("Moderator")
-
-	query = query.Where("status != ?", ds.DELETED)
-
-	if status != "" {
-		query = query.Where("status = ?", status)
-	}
-
-	if from != "" {
-		if fromTime, err := time.Parse("2006-01-02", from); err == nil {
-			query = query.Where("(status = ? AND date_created >= ?) OR (status != ? AND date_formed >= ?)",
-				ds.DRAFT, fromTime, ds.DRAFT, fromTime)
-		}
-	}
-
-	if to != "" {
-		if toTime, err := time.Parse("2006-01-02", to); err == nil {
-			query = query.Where("(status = ? AND date_created <= ?) OR (status != ? AND date_formed <= ?)",
-				ds.DRAFT, toTime, ds.DRAFT, toTime)
-		}
-	}
-
-	if err := query.Order("id DESC").Find(&calculations).Error; err != nil {
-		return nil, err
-	}
-
-	return calculations, nil
-}
+// Добавили userID int первым аргументом
+// Добавили userID int первым аргументом
+// Внешние функции (добавьте в начало файла repository)
 
 func (r *Repository) UpdateImpulseCalculationUserFields(id uint, req ds.ImpulseCalculationUpdateRequest) error {
 	updates := make(map[string]interface{})
@@ -300,4 +300,194 @@ func (r *Repository) UpdateCalculationTemperature(calcID uint, temperature float
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+func (r *Repository) GetUserStats() ([]ds.UserStatDTO, error) {
+	var stats []ds.UserStatDTO
+	err := r.db.Model(&ds.ImpulseCalculation{}).
+		Select("user_id, count(*) as count").
+		Where("status != ?", ds.DELETED).
+		Group("user_id").
+		Order("count DESC").
+		Scan(&stats).Error
+	return stats, err
+}
+
+// ВЕРХ ФАЙЛА - добавьте эти 2 функции ОДИН РАЗ
+func applyDateFilter(q *gorm.DB, dateField, from, to string, mskLoc *time.Location) *gorm.DB {
+	if from != "" {
+		if fromTime, err := time.ParseInLocation("2006-01-02", from, mskLoc); err == nil {
+			q = q.Where(fmt.Sprintf("%s >= ?", dateField), fromTime)
+		}
+	}
+	if to != "" {
+		if toTime, err := time.ParseInLocation("2006-01-02", to, mskLoc); err == nil {
+			toTime = toTime.Add(24 * time.Hour)
+			q = q.Where(fmt.Sprintf("%s < ?", dateField), toTime)
+		}
+	}
+	return q
+}
+
+func applyDateFilterByStatus(q *gorm.DB, status, from, to string, mskLoc *time.Location) *gorm.DB {
+	if from != "" || to != "" {
+		if status == "" || status == "all" || strings.Contains(status, ",") {
+			if from != "" {
+				if fromTime, err := time.ParseInLocation("2006-01-02", from, mskLoc); err == nil {
+					q = q.Where("(date_created >= ? OR date_formed >= ? OR date_accepted >= ?)", fromTime, fromTime, fromTime)
+				}
+			}
+			if to != "" {
+				if toTime, err := time.ParseInLocation("2006-01-02", to, mskLoc); err == nil {
+					toTime = toTime.Add(24 * time.Hour)
+					q = q.Where("(date_created < ? OR date_formed < ? OR date_accepted < ?)", toTime, toTime, toTime)
+				}
+			}
+		} else {
+			switch status {
+			case "DRAFT":
+				return applyDateFilter(q, "date_created", from, to, mskLoc)
+			case "FORMED":
+				return applyDateFilter(q, "date_formed", from, to, mskLoc)
+			case "COMPLETED", "REJECTED":
+				return applyDateFilter(q, "date_accepted", from, to, mskLoc)
+			default:
+				return applyDateFilter(q, "date_created", from, to, mskLoc)
+			}
+		}
+	}
+	return q
+}
+
+// ✅ ИСПРАВЛЕННАЯ GetImpulseCalculationsFiltered
+func (r *Repository) GetImpulseCalculationsFiltered(userID int, status, from, to string, page, limit int, useIndex bool) (*PaginatedCalculations, error) {
+	var calculations []ds.ImpulseCalculation
+	var total int64
+
+	mskLoc := time.FixedZone("MSK", 3*60*60)
+
+	// 1. COUNT
+	countQuery := r.db.Model(&ds.ImpulseCalculation{})
+	if userID != 0 {
+		countQuery = countQuery.Where("user_id = ?", userID)
+	}
+	if status != "" && status != "all" {
+		if strings.Contains(status, ",") {
+			statusList := strings.Split(status, ",")
+			countQuery = countQuery.Where("status IN ?", statusList)
+		} else {
+			countQuery = countQuery.Where("status = ?", status)
+		}
+	}
+	countQuery = applyDateFilterByStatus(countQuery, status, from, to, mskLoc) // ✅ БЕЗ &
+
+	if err := countQuery.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	// 2. Основной запрос
+	buildQuery := func(db *gorm.DB) *gorm.DB {
+		q := db.Model(&ds.ImpulseCalculation{}).
+			Preload("User").
+			Preload("Moderator").
+			Preload("Fields")
+
+		if userID != 0 {
+			q = q.Where("user_id = ?", userID)
+		}
+		if status != "" && status != "all" {
+			if strings.Contains(status, ",") {
+				statusList := strings.Split(status, ",")
+				q = q.Where("status IN ?", statusList)
+			} else {
+				q = q.Where("status = ?", status)
+			}
+		}
+		q = applyDateFilterByStatus(q, status, from, to, mskLoc) // ✅ БЕЗ &
+
+		if useIndex {
+			q = q.Order("id DESC")
+		} else {
+			q = q.Clauses(clause.OrderBy{
+				Expression: clause.Expr{SQL: "(id + 0) DESC", WithoutParentheses: true},
+			})
+		}
+		offset := (page - 1) * limit
+		return q.Limit(limit).Offset(offset)
+	}
+
+	// 3-5. EXPLAIN (без изменений)
+	dummy := []ds.ImpulseCalculation{}
+	generatedSQL := r.db.ToSQL(func(tx *gorm.DB) *gorm.DB {
+		return buildQuery(tx).Find(&dummy)
+	})
+	fmt.Printf("\n[DEBUG SQL] UseIndex=%v\nQuery: %s\n", useIndex, generatedSQL)
+
+	var explainJSON string
+	err := r.db.Raw("EXPLAIN (ANALYZE, FORMAT JSON) " + generatedSQL).Row().Scan(&explainJSON)
+	var executionTimeMs float64
+	if err == nil {
+		var resp PostgresExplainResponse
+		if json.Unmarshal([]byte(explainJSON), &resp) == nil && len(resp) > 0 {
+			executionTimeMs = resp[0].ExecutionTime
+		}
+	} else {
+		fmt.Printf("[EXPLAIN ERROR] %v\n", err)
+		executionTimeMs = -1
+	}
+
+	if err := buildQuery(r.db).Find(&calculations).Error; err != nil {
+		return nil, err
+	}
+
+	return &PaginatedCalculations{
+		Items:         calculations,
+		Total:         total,
+		QueryDuration: time.Duration(executionTimeMs * float64(time.Millisecond)),
+	}, nil
+}
+
+type ImpulseCalculationLite struct {
+	ID           uint      `json:"id"`
+	UserID       uint      `json:"user_id"`
+	Status       string    `json:"status"`
+	Temperature  float32   `json:"temperature"`
+	DateCreated  time.Time `json:"date_created"`
+	DateFormed   time.Time `json:"date_formed"`
+	DateAccepted time.Time `json:"date_accepted"`
+	GasesCount   int       `json:"gases_count"`
+}
+
+// ✅ Добавь в repository/repository.go (в конец файла):
+func (r *Repository) ListImpulseCalculationsLite() ([]ImpulseCalculationLite, error) {
+
+	var result []struct {
+		Calc       ImpulseCalculationLite `gorm:"embedded"`
+		GasesCount int64
+	}
+
+	// ✅ ЧИСТЫЙ GORM как у всех методов - 2 запроса
+	err := r.db.Model(&ds.ImpulseCalculation{}).
+		Select("id, user_id, status, temperature, date_created, date_formed, date_accepted").
+		Where("status != ?", ds.DELETED).
+		Find(&result).Error
+
+	if err != nil {
+		return nil, err
+	}
+
+	// ✅ Второй запрос - COUNT полей
+	var calcs []ImpulseCalculationLite
+	for _, item := range result {
+		var count int64
+		r.db.Model(&ds.ImpulseCalculationField{}).
+			Where("impulse_calculation_id = ?", item.Calc.ID).
+			Count(&count)
+
+		calc := item.Calc
+		calc.GasesCount = int(count)
+		calcs = append(calcs, calc)
+	}
+
+	return calcs, nil
 }

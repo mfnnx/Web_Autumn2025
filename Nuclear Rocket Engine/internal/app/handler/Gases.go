@@ -191,10 +191,16 @@ func (h *Handler) CreateGas(ctx *gin.Context) {
 		imageURL = *req.ImageURL
 	}
 
+	molarMass := float32(1.0) // дефолтное значение
+	if req.MolarMass != nil {
+		molarMass = *req.MolarMass
+	}
+
 	gas := ds.Gas{
 		Title:       req.Title,
 		Description: req.Description,
 		ImageURL:    imageURL,
+		MolarMass:   molarMass, // теперь передается с фронта
 	}
 
 	if err := h.Repository.CreateGas(&gas); err != nil {
@@ -207,11 +213,14 @@ func (h *Handler) CreateGas(ctx *gin.Context) {
 		imageURLPtr = nil
 	}
 
+	molarMassPtr := &gas.MolarMass
+
 	gasDTO := ds.GasDTO{
 		ID:          gas.ID,
 		Title:       gas.Title,
 		Description: gas.Description,
 		ImageURL:    imageURLPtr,
+		MolarMass:   molarMassPtr, // добавляем в DTO
 	}
 
 	ctx.JSON(http.StatusCreated, gasDTO)

@@ -68,6 +68,8 @@ func (h *Handler) RegisterHandler(r *gin.Engine) {
 		// Публичные эндпоинты
 		api.POST("/users", h.Register)
 		api.POST("/auth/login", h.Login)
+		api.GET("/gases", h.GetGasesAPI)
+		api.GET("/gases/:id", h.GetGasAPI)
 
 		// Защищенные эндпоинты
 		protected := api.Group("")
@@ -79,8 +81,7 @@ func (h *Handler) RegisterHandler(r *gin.Engine) {
 			protected.PUT("/users/:id", h.UpdateUserData)
 
 			// Домен газов
-			protected.GET("/gases", h.GetGasesAPI)
-			protected.GET("/gases/:id", h.GetGasAPI)
+
 			protected.POST("/impulse_calculations/draft/gases/:gas_id", h.AddGasToDraft)
 
 			// Домен расчетов импульса
@@ -92,7 +93,7 @@ func (h *Handler) RegisterHandler(r *gin.Engine) {
 			protected.DELETE("/impulse_calculations/:id", h.DeleteImpulseCalculationAPI)
 			protected.DELETE("/impulse_calculations/:id/gases/:gas_id", h.RemoveGasFromImpulseCalculation)
 			protected.PUT("/impulse_calculations/:id/gases/:gas_id", h.UpdateImpulseCalculationGas)
-
+			protected.GET("/impulse_calculation", h.ListImpulseCalculationsLite)
 			// Админские эндпоинты (только для модераторов)
 			admin := protected.Group("")
 			admin.Use(h.WithAuthCheck(true))

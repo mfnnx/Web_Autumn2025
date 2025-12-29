@@ -5,7 +5,7 @@ import "time"
 type ImpulseCalculation struct {
 	ID           uint      `gorm:"primaryKey;autoIncrement"`
 	UserID       uint      `gorm:"not null;index"`
-	Status       string    `gorm:"size:64;default:DRAFT;not null"`
+	Status       string    `gorm:"size:64;default:DRAFT;not null; index:idx_status"`
 	Temperature  float32   `gorm:"not null;default:0"`
 	DateCreated  time.Time `gorm:"autoCreateTime;not null"`
 	DateFormed   time.Time `gorm:"default:null"`
