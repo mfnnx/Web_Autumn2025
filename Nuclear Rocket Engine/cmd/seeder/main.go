@@ -28,9 +28,6 @@ func main() {
 
 	fmt.Println("Подключение к БД успешно.")
 
-	// Перед заливкой очистим таблицу (опционально, но полезно для тестов)
-	// db.Exec("TRUNCATE TABLE impulse_calculations RESTART IDENTITY CASCADE")
-
 	if err := seedBigData(db); err != nil {
 		log.Fatal("Ошибка при сидинге:", err)
 	}
@@ -48,8 +45,6 @@ func seedBigData(db *gorm.DB) error {
 
 	for i := 0; i < totalRecords; i++ {
 		userID := uint(rand.Intn(7) + 1)
-
-		// ✅ ЛОГИКА СТАТУСОВ С РЕАЛИСТИЧНЫМИ ДАТАМИ
 		status, dateCreated, dateFormed, dateAccepted := generateRealisticStatus()
 
 		calculations = append(calculations, ds.ImpulseCalculation{
@@ -75,33 +70,103 @@ func seedBigData(db *gorm.DB) error {
 	}
 
 	fmt.Printf("\nГотово! Времени прошло: %v\n", time.Since(start))
+
+	fmt.Println("\nДобавляем поля для FORMED заявок...")
+	if err := addFieldsToFormedCalculations(db); err != nil {
+		return fmt.Errorf("ошибка добавления полей: %w", err)
+	}
+
+	fmt.Println("✅ Сидирование завершено - ТОЛЬКО FORMED заявки для ручного завершения!")
 	return nil
 }
 
-// ✅ НОВАЯ ФУНКЦИЯ: генерирует статус + даты по логике
 func generateRealisticStatus() (status string, dateCreated, dateFormed, dateAccepted time.Time) {
-	baseTime := time.Now().AddDate(0, 0, -rand.Intn(365)) // от сегодня до года назад
+	baseTime := time.Now().AddDate(0, 0, -rand.Intn(365))
 
-	// 70% DRAFT - только date_created
-	if rand.Float64() < 0.7 {
+	// ✅ НОВАЯ ЛОГИКА: 80% DRAFT, 19% FORMED, 1% REJECTED (БЕЗ COMPLETED!)
+	if rand.Float64() < 0.8 {
 		return "DRAFT", baseTime, time.Time{}, time.Time{}
 	}
-
-	// 20% FORMED - date_created + date_formed
-	if rand.Float64() < 0.9 {
-		formedTime := baseTime.Add(time.Duration(rand.Intn(7*24)) * time.Hour) // +1-7 дней
+	if rand.Float64() < 0.99 {
+		formedTime := baseTime.Add(time.Duration(rand.Intn(7*24)) * time.Hour)
 		return "FORMED", baseTime, formedTime, time.Time{}
 	}
 
-	// 7% COMPLETED - все даты
-	if rand.Float64() < 0.97 {
-		formedTime := baseTime.Add(time.Duration(rand.Intn(7*24)) * time.Hour)
-		acceptedTime := formedTime.Add(time.Duration(rand.Intn(3*24)) * time.Hour) // +1-3 дня
-		return "COMPLETED", baseTime, formedTime, acceptedTime
-	}
-
-	// 3% REJECTED - все даты
+	// 1% REJECTED
 	formedTime := baseTime.Add(time.Duration(rand.Intn(7*24)) * time.Hour)
 	acceptedTime := formedTime.Add(time.Duration(rand.Intn(3*24)) * time.Hour)
 	return "REJECTED", baseTime, formedTime, acceptedTime
+}
+
+// ✅ РАБОТАЕТ - поля добавлены
+func addFieldsToFormedCalculations(db *gorm.DB) error {
+	type CalcID struct {
+		ID uint `gorm:"primaryKey"`
+	}
+
+	var formedCalcIDs []CalcID
+	if err := db.Model(&ds.ImpulseCalculation{}).
+		Where("status = ?", "FORMED").
+		Select("id").
+		Find(&formedCalcIDs).Error; err != nil {
+		return err
+	}
+
+	var gases []ds.Gas
+	if err := db.Find(&gases).Error; err != nil {
+		return fmt.Errorf("не удалось загрузить газы из БД: %w", err)
+	}
+
+	if len(gases) == 0 {
+		fmt.Println("⚠️  В БД нет газов - пропускаем добавление полей")
+		return nil
+	}
+
+	fmt.Printf("✅ Найдено %d газов, %d FORMED заявок\n", len(gases), len(formedCalcIDs))
+	totalFields := 0
+
+	for _, calcID := range formedCalcIDs {
+		usedGasIDs := make(map[uint32]struct{})
+		gasCount := 2 + rand.Intn(3)
+		if gasCount > len(gases) {
+			gasCount = len(gases)
+		}
+
+		for j := 0; j < gasCount; j++ {
+			var gas ds.Gas
+			attempts := 0
+			for {
+				gas = gases[rand.Intn(len(gases))]
+				if _, exists := usedGasIDs[gas.ID]; !exists {
+					usedGasIDs[gas.ID] = struct{}{}
+					break
+				}
+				attempts++
+				if attempts > 10 {
+					gas = gases[0]
+					break
+				}
+			}
+
+			field := ds.ImpulseCalculationField{
+				ImpulseCalculationID: calcID.ID,
+				GasID:                gas.ID,
+				Mass:                 gas.MolarMass * (1 + rand.Float32()*4),
+				Impulse:              0,
+			}
+
+			if err := db.Create(&field).Error; err != nil {
+				fmt.Printf("⚠️ Пропуск поля для заявки %d, газ %d\n", calcID.ID, gas.ID)
+				continue
+			}
+			totalFields++
+		}
+
+		if totalFields%1000 == 0 {
+			fmt.Printf("\rДобавлено %d полей...", totalFields)
+		}
+	}
+
+	fmt.Printf("\n✅ Добавлено %d полей для %d FORMED заявок\n", totalFields, len(formedCalcIDs))
+	return nil
 }

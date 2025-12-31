@@ -93,7 +93,6 @@ func (h *Handler) RegisterHandler(r *gin.Engine) {
 			protected.DELETE("/impulse_calculations/:id", h.DeleteImpulseCalculationAPI)
 			protected.DELETE("/impulse_calculations/:id/gases/:gas_id", h.RemoveGasFromImpulseCalculation)
 			protected.PUT("/impulse_calculations/:id/gases/:gas_id", h.UpdateImpulseCalculationGas)
-			protected.GET("/impulse_calculation", h.ListImpulseCalculationsLite)
 			// Админские эндпоинты (только для модераторов)
 			admin := protected.Group("")
 			admin.Use(h.WithAuthCheck(true))

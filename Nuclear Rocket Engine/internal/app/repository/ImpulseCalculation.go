@@ -331,30 +331,14 @@ func applyDateFilter(q *gorm.DB, dateField, from, to string, mskLoc *time.Locati
 
 func applyDateFilterByStatus(q *gorm.DB, status, from, to string, mskLoc *time.Location) *gorm.DB {
 	if from != "" || to != "" {
-		if status == "" || status == "all" || strings.Contains(status, ",") {
-			if from != "" {
-				if fromTime, err := time.ParseInLocation("2006-01-02", from, mskLoc); err == nil {
-					q = q.Where("(date_created >= ? OR date_formed >= ? OR date_accepted >= ?)", fromTime, fromTime, fromTime)
-				}
-			}
-			if to != "" {
-				if toTime, err := time.ParseInLocation("2006-01-02", to, mskLoc); err == nil {
-					toTime = toTime.Add(24 * time.Hour)
-					q = q.Where("(date_created < ? OR date_formed < ? OR date_accepted < ?)", toTime, toTime, toTime)
-				}
-			}
-		} else {
-			switch status {
-			case "DRAFT":
-				return applyDateFilter(q, "date_created", from, to, mskLoc)
-			case "FORMED":
-				return applyDateFilter(q, "date_formed", from, to, mskLoc)
-			case "COMPLETED", "REJECTED":
-				return applyDateFilter(q, "date_accepted", from, to, mskLoc)
-			default:
-				return applyDateFilter(q, "date_created", from, to, mskLoc)
-			}
+		// Если явно ищем черновики - фильтруем по дате создания
+		if status == "DRAFT" {
+			return applyDateFilter(q, "date_created", from, to, mskLoc)
 		}
+
+		// ВО ВСЕХ ОСТАЛЬНЫХ СЛУЧАЯХ (all, FORMED, COMPLETED, REJECTED)
+		// Фильтруем строго по дате формирования (date_formed)
+		return applyDateFilter(q, "date_formed", from, to, mskLoc)
 	}
 	return q
 }
@@ -365,7 +349,7 @@ func (r *Repository) GetImpulseCalculationsFiltered(userID int, status, from, to
 	var total int64
 
 	mskLoc := time.FixedZone("MSK", 3*60*60)
-
+	useIndex = false
 	// 1. COUNT
 	countQuery := r.db.Model(&ds.ImpulseCalculation{})
 	if userID != 0 {
@@ -416,7 +400,7 @@ func (r *Repository) GetImpulseCalculationsFiltered(userID int, status, from, to
 		return q.Limit(limit).Offset(offset)
 	}
 
-	// 3-5. EXPLAIN (без изменений)
+	// 3-5. EXPLAIN (логика без изменений)
 	dummy := []ds.ImpulseCalculation{}
 	generatedSQL := r.db.ToSQL(func(tx *gorm.DB) *gorm.DB {
 		return buildQuery(tx).Find(&dummy)
@@ -445,49 +429,4 @@ func (r *Repository) GetImpulseCalculationsFiltered(userID int, status, from, to
 		Total:         total,
 		QueryDuration: time.Duration(executionTimeMs * float64(time.Millisecond)),
 	}, nil
-}
-
-type ImpulseCalculationLite struct {
-	ID           uint      `json:"id"`
-	UserID       uint      `json:"user_id"`
-	Status       string    `json:"status"`
-	Temperature  float32   `json:"temperature"`
-	DateCreated  time.Time `json:"date_created"`
-	DateFormed   time.Time `json:"date_formed"`
-	DateAccepted time.Time `json:"date_accepted"`
-	GasesCount   int       `json:"gases_count"`
-}
-
-// ✅ Добавь в repository/repository.go (в конец файла):
-func (r *Repository) ListImpulseCalculationsLite() ([]ImpulseCalculationLite, error) {
-
-	var result []struct {
-		Calc       ImpulseCalculationLite `gorm:"embedded"`
-		GasesCount int64
-	}
-
-	// ✅ ЧИСТЫЙ GORM как у всех методов - 2 запроса
-	err := r.db.Model(&ds.ImpulseCalculation{}).
-		Select("id, user_id, status, temperature, date_created, date_formed, date_accepted").
-		Where("status != ?", ds.DELETED).
-		Find(&result).Error
-
-	if err != nil {
-		return nil, err
-	}
-
-	// ✅ Второй запрос - COUNT полей
-	var calcs []ImpulseCalculationLite
-	for _, item := range result {
-		var count int64
-		r.db.Model(&ds.ImpulseCalculationField{}).
-			Where("impulse_calculation_id = ?", item.Calc.ID).
-			Count(&count)
-
-		calc := item.Calc
-		calc.GasesCount = int(count)
-		calcs = append(calcs, calc)
-	}
-
-	return calcs, nil
 }

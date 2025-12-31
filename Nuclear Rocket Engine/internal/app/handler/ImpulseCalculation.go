@@ -489,7 +489,6 @@ func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
 
 	userID := h.GetCurrentUserID(ctx)
 
-	// 1. Получаем данные
 	calc, err := h.Repository.GetImpulseCalculationWithGases(uint(id))
 	if err != nil {
 		h.errorHandler(ctx, http.StatusNotFound, err)
@@ -501,28 +500,12 @@ func (h *Handler) FormImpulseCalculation(ctx *gin.Context) {
 		return
 	}
 
-	// 2. Считаем физику (ваша функция recalcImpulse)
-	calculatedFields := h.recalcImpulse(calc.Fields, calc.Temperature)
-
-	// 3. Сохраняем результаты в базу (циклом по газам)
-	for _, field := range calculatedFields {
-		val := field.Impulse
-		req := ds.ImpulseCalculationFieldUpdateRequest{Impulse: &val}
-
-		// Пишем в БД новое значение импульса
-		if err := h.Repository.UpdateImpulseCalculationGas(calc.ID, field.GasID, req); err != nil {
-			h.errorHandler(ctx, http.StatusInternalServerError, err)
-			return
-		}
-	}
-
-	// 4. Меняем статус на FORMED (вызов метода репозитория, который вы скинули)
 	if err := h.Repository.FormImpulseCalculation(uint(id), userID); err != nil {
 		h.errorHandler(ctx, http.StatusBadRequest, err)
 		return
 	}
 
-	ctx.JSON(http.StatusOK, gin.H{"message": "Calculated & Formed"})
+	ctx.JSON(http.StatusOK, gin.H{"message": "Formed"})
 }
 
 // @Summary Завершить/отклонить расчет
@@ -551,6 +534,26 @@ func (h *Handler) ResolveImpulseCalculation(ctx *gin.Context) {
 	}
 
 	moderatorID := h.GetCurrentUserID(ctx)
+
+	// ✅ ТОЧНАЯ КОПИЯ ИЗ FORMCALCULATION
+	calc, err := h.Repository.GetImpulseCalculationWithGases(uint(id))
+	if err != nil {
+		h.errorHandler(ctx, http.StatusNotFound, err)
+		return
+	}
+
+	if req.Status == "COMPLETED" {
+		calculatedFields := h.recalcImpulse(calc.Fields, calc.Temperature)
+		for _, field := range calculatedFields {
+			val := field.Impulse
+			reqField := ds.ImpulseCalculationFieldUpdateRequest{Impulse: &val}
+			if err := h.Repository.UpdateImpulseCalculationGas(calc.ID, field.GasID, reqField); err != nil {
+				h.errorHandler(ctx, http.StatusInternalServerError, err)
+				return
+			}
+		}
+	}
+
 	if err := h.Repository.ResolveImpulseCalculation(uint(id), moderatorID, req.Status); err != nil {
 		h.errorHandler(ctx, http.StatusBadRequest, err)
 		return
@@ -692,17 +695,4 @@ func (h *Handler) UpdateImpulseCalculationGas(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, response)
-}
-
-// В handler/handler.go:
-func (h *Handler) ListImpulseCalculationsLite(c *gin.Context) {
-	calcs, err := h.Repository.ListImpulseCalculationsLite()
-	if err != nil {
-		h.errorHandler(c, http.StatusInternalServerError, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"items": calcs,
-	})
 }
